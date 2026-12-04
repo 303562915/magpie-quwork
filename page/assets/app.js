@@ -1211,7 +1211,9 @@ function renderBind(data) {
   const filter = $("bind-filter")?.value || "24h"
   const accounts = allAccounts.filter((x) => {
     if (filter === "today") return x.registeredToday === true
-    if (filter === "24h") return x.inviteEligible === true
+    // 「24h 内（可补邀请）」= 注册 24h 内 **且邀请码还没绑**
+    // —— 已经补过邀请的号留在这里没有意义（用户反馈过）
+    if (filter === "24h") return x.inviteEligible === true && x.inviteBound !== true
     return true
   })
   $("bind-summary").textContent =
@@ -1531,7 +1533,8 @@ on($("bind-batch"), async () => {
     const pool = data.filter((x) => {
       if (x.wechatBound || x.tokenInvalid) return false
       if (filter === "today") return x.registeredToday === true
-      if (filter === "24h") return x.inviteEligible === true
+      // 同上：已经绑过邀请码的不用再出码
+      if (filter === "24h") return x.inviteEligible === true && x.inviteBound !== true
       return true
     })
     keys = pool.slice(0, 6).map((x) => x.key)
