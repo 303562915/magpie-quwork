@@ -1579,9 +1579,10 @@ on($("bind-batch"), async () => {
   const box = $("bind-batch-codes")
   const labels = String(btn.textContent || "")
 
-  // 选中优先；没选就用当前筛选结果的前 6 个
-  // 勾选优先（扫码绑定页自己的勾选），没勾才回退到筛选结果
-  let keys = [...bindSel].filter((k) => /^quwork(#\d+)?$/.test(k))
+  // 勾选优先：扫码绑定页的勾选 → 账号页的勾选 → 当前筛选结果前 6 个
+  const isKey = (k) => /^quwork(#\d+)?$/.test(k)
+  let keys = [...bindSel].filter(isKey)
+  if (keys.length === 0) keys = [...(state.selected || [])].filter(isKey)
   if (keys.length === 0) {
     const data = Array.isArray(state.bindData?.accounts) ? state.bindData.accounts : []
     const filter = $("bind-filter")?.value || "24h"
