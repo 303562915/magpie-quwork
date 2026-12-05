@@ -68,8 +68,9 @@ test("T41-4) iat 不可信（total<=0）→ 回退固定窗口，不会每轮都
 
 // ── 5) JWT 解出来的 iat/exp 直接可用 ─────────────────────────────────────
 test("T41-5) readJwtClaims 解出 iat/exp；半程判据 + msUntilHalfLife 都对", () => {
-  const iat = 1_795_110_136
-  const exp = 1_797_702_136 // 720 小时
+  // 相对当前时间造：写死的时间戳一过半天就必然失败（真发生过）
+  const iat = Math.floor(Date.now() / 1000) - 3600
+  const exp = iat + 2_592_000
   const claims = readJwtClaims(jwt(iat, exp))
   assert.deepEqual(claims, { iat, exp })
 
@@ -87,8 +88,9 @@ test("T41-5) readJwtClaims 解出 iat/exp；半程判据 + msUntilHalfLife 都�
 // ── 6) 端到端：半程前零请求，过半才发 1 次 ───────────────────────────────
 test("T41-6) 续期器：半程前零上游，过半才发 1 次", async (t) => {
   const dir = tempDir(t)
-  const iat = 1_795_110_136
-  const exp = 1_797_702_136
+  // 同上：相对当前时间，避免变成定时炸弹
+  const iat = Math.floor(Date.now() / 1000) - 3600
+  const exp = iat + 2_592_000
   upsertAccount(dir, { llmToken: jwt(iat, exp), token: TOKEN, expire: 1 })
 
   let calls = 0

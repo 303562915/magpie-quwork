@@ -805,15 +805,25 @@ $("invite-body")?.addEventListener("click", async (e) => {
 })
 
 $("invite-check-all")?.addEventListener("change", (e) => {
-  if (e.target.checked) for (const a of inviteState.accounts) inviteState.selected.add(a.key)
-  else inviteState.selected.clear()
-  renderInvite({ accounts: inviteState.accounts, at: 0 })
+  const want = e.target.checked
+  const keys = [...document.querySelectorAll("#invite-body .invite-check")].map((b) => b.dataset.key)
+  for (const k of keys) {
+    if (want) inviteState.selected.add(k)
+    else inviteState.selected.delete(k)
+  }
+  renderInvite({ accounts: inviteState.accounts, at: inviteState.at })
 })
 
 on($("invite-select-all"), () => {
-  // 只选**当前可见**的行（默认筛选是「可激活」，别一不小心把全部号都排上）
-  for (const x of inviteState.view) inviteState.selected.add(x.key)
+  // 按表格里**真实渲染出来的行**来选：所见即所得，筛选换成什么都对得上
+  const keys = [...document.querySelectorAll("#invite-body .invite-check")].map((b) => b.dataset.key)
+  if (keys.length === 0) {
+    toast("当前筛选下没有可勾选的行", true)
+    return
+  }
+  for (const k of keys) inviteState.selected.add(k)
   renderInvite({ accounts: inviteState.accounts, at: inviteState.at })
+  toast("已选 " + keys.length + " 行")
 })
 on($("invite-select-none"), () => {
   inviteState.selected.clear()
@@ -1166,6 +1176,22 @@ for (const id of ["setting-port", "setting-auto", "setting-acc-conc", "setting-p
 // 这个 tab 只是「看池子 + 拿固定码」：
 //   固定码 URL = `<面板服务根>/bind/qr.png`，内容是 `<公网地址>/bind/go`，图案永不变。
 //   真正扫码的人走的是 `/bind/go`（对陌生人开放，页面里只有编号，没有手机号）。
+/** 扫码绑定页自己的勾选集合（别和账号页的 state.selected 混用）。 */
+const bindSel = new Set()
+
+function updateBindSelUi() {
+  const boxes = [...document.querySelectorAll("#bind-body .bind-check")]
+  const picked = boxes.filter((b) => b.checked).length
+  const all = $("bind-check-all")
+  if (all) all.checked = boxes.length > 0 && picked === boxes.length
+  const sum = $("bind-summary")
+  if (sum && !sum.dataset.base) sum.dataset.base = sum.textContent || ""
+  if (sum) {
+    const base = sum.dataset.base || ""
+    sum.textContent = base + (bindSel.size ? ` · 已选 ${bindSel.size}` : "")
+  }
+}
+
 function bindStateCell(a) {
   if (a.tokenInvalid) return { text: "token 失效", cls: "fail" }
   if (a.wechatBound) return { text: "已绑微信", cls: "done" }
@@ -1216,6 +1242,7 @@ function renderBind(data) {
     if (filter === "24h") return x.inviteEligible === true && x.inviteBound !== true
     return true
   })
+  $("bind-summary").dataset.base = ""
   $("bind-summary").textContent =
     `共 ${data?.total ?? allAccounts.length} · 已绑 ${data?.bound ?? 0} · 可分配 ${data?.available ?? 0}` +
     (data?.broken ? ` · 失效 ${data.broken}` : "") +
@@ -1224,11 +1251,17 @@ function renderBind(data) {
     (data?.readyToInvite ? ` · 待补邀请 ${data.readyToInvite}` : "")
   $("bind-note").textContent = data?.updatedAt ? `快照：${fmtAgo(data.updatedAt)}` : "还没有快照，点「刷新全部账号状态」"
 
+  // 只保留仍然存在的勾选，渲染后同步表头全选框
+  for (const k of [...bindSel]) {
+    if (!accounts.some((x) => x.key === k)) bindSel.delete(k)
+  }
   $("bind-body").innerHTML = accounts.length
     ? accounts
         .map((a) => {
           const st = bindStateCell(a)
-          return `<tr>
+          const picked = bindSel.has(a.key) ? "checked" : ""
+          return `<tr data-key="${esc(a.key)}">
+            <td class="col-check"><input type="checkbox" class="bind-check" data-key="${esc(a.key)}" ${picked} aria-label="选择 ${esc(a.label ?? a.key)}"></td>
             <td>${esc(a.label ?? a.key)}${a.phone ? `<small class="mono">${esc(a.phone)}</small>` : ""}</td>
             <td><span class="pill ${st.cls}">${esc(st.text)}</span></td>
             <td>${a.inviteBound ? '<span class="pill done">已绑</span>' : '<span class="pill warn">未绑</span>'}</td>
@@ -1247,13 +1280,16 @@ function renderBind(data) {
           </tr>`
         })
         .join("")
-    : `<tr><td colspan="6"><div class="empty">` +
+    : `<tr><td colspan="7"><div class="empty">` +
       (filter === "24h"
         ? "没有「24 小时内注册」的账号。邀请码只认这个窗口；老号绑微信后只能签到，补不了邀请。<br>要把老号绑上微信做签到，把上面的筛选切到「全部未绑」。"
         : filter === "today"
           ? "今天没有新注册的账号。"
           : "没有 quwork 账号（先在账号页添加）") +
       "</div></td></tr>"
+
+  // 渲染完同步一次：表头全选框状态 + 「已选 N」
+  updateBindSelUi()
 }
 
 async function loadBindPool() {
@@ -1449,6 +1485,24 @@ function bindWatchLoop() {
 }
 setTimeout(bindWatchLoop, 6000)
 
+$("bind-body")?.addEventListener("change", (e) => {
+  const el = e.target
+  if (!(el instanceof HTMLInputElement) || !el.classList.contains("bind-check")) return
+  if (el.checked) bindSel.add(el.dataset.key)
+  else bindSel.delete(el.dataset.key)
+  updateBindSelUi()
+})
+
+on($("bind-check-all"), () => {
+  const want = $("bind-check-all").checked
+  for (const b of document.querySelectorAll("#bind-body .bind-check")) {
+    b.checked = want
+    if (want) bindSel.add(b.dataset.key)
+    else bindSel.delete(b.dataset.key)
+  }
+  updateBindSelUi()
+})
+
 on($("bind-refresh"), loadBindPool)
 
 // 只换筛选条件时不必再打上游：用最近一次数据重绘即可
@@ -1526,7 +1580,8 @@ on($("bind-batch"), async () => {
   const labels = String(btn.textContent || "")
 
   // 选中优先；没选就用当前筛选结果的前 6 个
-  let keys = [...(state.selected || [])].filter((k) => /^quwork(#\d+)?$/.test(k))
+  // 勾选优先（扫码绑定页自己的勾选），没勾才回退到筛选结果
+  let keys = [...bindSel].filter((k) => /^quwork(#\d+)?$/.test(k))
   if (keys.length === 0) {
     const data = Array.isArray(state.bindData?.accounts) ? state.bindData.accounts : []
     const filter = $("bind-filter")?.value || "24h"
