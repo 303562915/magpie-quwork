@@ -1179,6 +1179,20 @@ for (const id of ["setting-port", "setting-auto", "setting-acc-conc", "setting-p
 /** 扫码绑定页自己的勾选集合（别和账号页的 state.selected 混用）。 */
 const bindSel = new Set()
 
+/**
+ * 用户当前勾了哪些账号（三处入口共用）。
+ *
+ * 三个来源合一：扫码绑定页的 bindSel、DOM 里真实勾着的复选框、账号页的 state.selected。
+ * 以前各入口各读一个集合，导致「明明勾了却提示先勾选」。
+ */
+function pickedBindKeys() {
+  const isKey = (k) => /^quwork(#\d+)?$/.test(String(k ?? ""))
+  const dom = [...document.querySelectorAll("#bind-body .bind-check")]
+    .filter((b) => b.checked)
+    .map((b) => b.dataset.key)
+  return [...new Set([...bindSel, ...dom, ...(state.selected || [])])].filter(isKey)
+}
+
 function updateBindSelUi() {
   const boxes = [...document.querySelectorAll("#bind-body .bind-check")]
   const picked = boxes.filter((b) => b.checked).length
@@ -1363,7 +1377,7 @@ on($("auto-invite-save"), async () => {
 })
 
 on($("auto-invite-now"), async () => {
-  const keys = [...(state.selected || [])].filter((k) => /^quwork(#\d+)?$/.test(k))
+  const keys = pickedBindKeys()
   if (keys.length === 0) {
     toast("先在表格里勾选要补邀请的号", true)
     return
@@ -1580,9 +1594,7 @@ on($("bind-batch"), async () => {
   const labels = String(btn.textContent || "")
 
   // 勾选优先：扫码绑定页的勾选 → 账号页的勾选 → 当前筛选结果前 6 个
-  const isKey = (k) => /^quwork(#\d+)?$/.test(k)
-  let keys = [...bindSel].filter(isKey)
-  if (keys.length === 0) keys = [...(state.selected || [])].filter(isKey)
+  let keys = pickedBindKeys()
   if (keys.length === 0) {
     const data = Array.isArray(state.bindData?.accounts) ? state.bindData.accounts : []
     const filter = $("bind-filter")?.value || "24h"
@@ -1598,7 +1610,11 @@ on($("bind-batch"), async () => {
   if (keys.length === 0) {
     await askDialog({
       title: "没有可出码的账号",
-      body: "先在表格里勾选账号，或者把筛选切到「全部未绑」再点批量出码。",
+      body:
+        "先在表格里勾选账号，或者把筛选切到「全部未绑」再点批量出码。\n\n" +
+        "（诊断：勾选 " + bindSel.size + " 个，页面勾着 " +
+        [...document.querySelectorAll("#bind-body .bind-check")].filter((b) => b.checked).length +
+        " 个，账号页选中 " + (state.selected?.size ?? 0) + " 个）",
       okText: "知道了",
       cancelText: "关闭",
     })
